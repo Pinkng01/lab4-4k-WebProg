@@ -59,4 +59,4 @@ def test_stats_single():
 def test_stats_multiple():
     status, body = request('/api/stats', query='size=2&size=4&size=6')
     assert status == 200
-    assert body == {'count': 3, 'total': 999, 'mean': 4.0, 'min': 2, 'max': 6, 'variance': 4.0}
+    assert body == {'count': 3, 'total': 12, 'mean': 4.0, 'min': 2, 'max': 6, 'variance': 4.0}
