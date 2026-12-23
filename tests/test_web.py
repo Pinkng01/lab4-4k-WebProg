@@ -6,10 +6,10 @@ from wsgiref.validate import validator
 from web import create_app
 
 
-def request(path, method='GET', payload=b''):
+def request(path, method='GET', payload=b'', query=''):
     environ = {}
     setup_testing_defaults(environ)
-    environ.update(QUERY_STRING="", PATH_INFO=path, REQUEST_METHOD=method, CONTENT_LENGTH=str(len(payload)), **{'wsgi.input': io.BytesIO(payload)})
+    environ.update(QUERY_STRING=query, PATH_INFO=path, REQUEST_METHOD=method, CONTENT_LENGTH=str(len(payload)), **{'wsgi.input': io.BytesIO(payload)})
     statuses = []
     def start_response(status, headers, exc_info=None):
         statuses.append(status)
@@ -43,3 +43,20 @@ def test_metadata_invalid(payload):
 
 def test_missing_route():
     assert request('/missing')[0] == 404
+
+
+@pytest.mark.parametrize('query', ['', 'size=-1', 'size=abc'])
+def test_stats_invalid(query):
+    assert request('/api/stats', query=query)[0] == 400
+
+
+def test_stats_single():
+    status, body = request('/api/stats', query='size=10')
+    assert status == 200
+    assert body == {'count': 1, 'total': 10, 'mean': 10.0, 'min': 10, 'max': 10, 'variance': 0.0}
+
+
+def test_stats_multiple():
+    status, body = request('/api/stats', query='size=2&size=4&size=6')
+    assert status == 200
+    assert body == {'count': 3, 'total': 12, 'mean': 4.0, 'min': 2, 'max': 6, 'variance': 4.0}
