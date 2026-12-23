@@ -1,47 +1,36 @@
+"""TCP client: sends a length-prefixed JSON header and file bytes."""
 import socket
-import json
-import struct
 import os
 import sys
+from protocol import FileProtocol
+
 
 def send_file(filepath, host='127.0.0.1', port=5995):
     if not os.path.isfile(filepath):
-        print(f"[!] File {filepath} not found.")
-        return
-
-    filename = os.path.basename(filepath)
-    filesize = os.path.getsize(filepath)
-
-    metadata = {
-        "filename": filename,
-        "filesize": filesize
-    }
-    metadata_json = json.dumps(metadata).encode('utf-8')
-    metadata_len = len(metadata_json)
-
+        print(f'[!] File {filepath} not found.')
+        return False
     try:
-        client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        client.connect((host, port))
+        with open(filepath, 'rb') as source:
+            metadata = {'filename': os.path.basename(filepath),
+                        'filesize': os.fstat(source.fileno()).st_size}
+            with socket.create_connection((host, port), timeout=10) as client:
+                client.sendall(FileProtocol.encode_metadata(metadata))
+                while chunk := source.read(4096):
+                    client.sendall(chunk)
+        print(f'[*] File {metadata["filename"]} sent successfully.')
+        return True
+    except (OSError, ValueError) as exc:
+        print(f'[!] Error: {exc}')
+        return False
 
-        client.sendall(struct.pack('>I', metadata_len))
 
-        client.sendall(metadata_json)
+def main(argv=None):
+    argv = sys.argv if argv is None else argv
+    if len(argv) < 2:
+        print(f'Usage: python {argv[0]} <file_path>')
+        return 1
+    return 0 if send_file(argv[1]) else 1
 
-        with open(filepath, 'rb') as f:
-            while True:
-                chunk = f.read(4096)
-                if not chunk:
-                    break
-                client.sendall(chunk)
-        
-        print(f"[*] File {filename} sent successfully.")
-    except Exception as e:
-        print(f"[!] Error: {e}")
-    finally:
-        client.close()
 
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print(f"Usage: python {sys.argv[0]} <file_path>")
-    else:
-        send_file(sys.argv[1])
+if __name__ == '__main__':  # pragma: no cover - CLI delegates to main
+    sys.exit(main())

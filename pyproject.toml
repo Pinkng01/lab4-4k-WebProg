@@ -1,0 +1,13 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+pythonpath = ["."]
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*", "scripts/*", "*/site-packages/*", ".venv/*"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+precision = 2
