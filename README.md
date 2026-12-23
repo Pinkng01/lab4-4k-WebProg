@@ -1,24 +1,37 @@
-# Lab 4 — TCP File Transfer, Unit Tests & CI
+# Lab 4 — TCP File Transfer, Unit-тестування та CI
 
-[![CI](https://github.com/Pinkng01/lab4-4k-WebProg/actions/workflows/ci.yml/badge.svg)](https://github.com/Pinkng01/lab4-4k-WebProg/actions/workflows/ci.yml)
+[![CI](https://github.com/Pinkng01/lab4-4k-WebProg/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Pinkng01/lab4-4k-WebProg/actions/workflows/ci.yml)
 
-Мета: доповнити попередню лабораторну з передавання файлів модульними тестами на pytest, перевіркою покриття і CI-конвеєром, який збирає та публікує Docker-образ лише після успішних перевірок.
+## Мета роботи
 
-## Реалізація
+Доповнити наявний застосунок для передавання файлів через TCP модульними тестами та CI-конвеєром GitHub Actions. Забезпечити автоматичне тестування, контроль покриття коду, збирання та публікацію Docker-образу в GitHub Container Registry (GHCR).
 
-- `client.py` — TCP-клієнт; передає 4-байтову довжину JSON-заголовка, заголовок і вміст файлу.
-- `hard.py` — багатопотоковий TCP-сервер; записує повністю отримані файли до `~/Desktop` за замовчуванням.
-- `protocol.py` — клас `FileProtocol`: `validate_metadata`, `encode_metadata`, `receive_exact`, `decode_metadata`. Для кожного методу є не менше двох тестів.
-- `web.py` — HTTP API на WSGI: `GET /`, `GET /health`, `POST /api/metadata`. Використовує той самий клас протоколу; метадані перевіряються без завантаження файлів. `GET /api/stats` додається у демонстрації CI.
-- `tests/` — тести клієнта, сервера, протоколу й HTTP API; реальна передача файла через loopback TCP.
-- `.github/workflows/ci.yml` — jobs `test` і `docker`, поріг 90%, звіти HTML/XML/JUnit, кеші pip і Buildx.
-- `demo/` — патчі для демонстрації падіння і відновлення CI (застосовувати у вказаній послідовності).
+Об'єднано завдання «Unit-тестування програм» та «CI з GitHub Actions» в одному репозиторії. Мінімальне покриття за першою методичкою — 85%, за другою — 90%; у CI застосовано суворіший поріг 90%.
 
-Сервер тепер слухає лише `127.0.0.1` за замовчуванням (навчальна локальна конфігурація), приймає фрагментовані заголовки та не зберігає неповні файли. Імена з роздільниками шляхів відхиляються. TCP-протокол не має автентифікації чи шифрування; не відкривайте його до недовірених мереж. HTTP API не є інтерфейсом завантаження файлів; Docker-образ запускає саме HTTP API.
+## Структура проєкту
 
-## Запуск локально (Windows PowerShell)
+| Компонент | Призначення |
+| --- | --- |
+| `client.py` | TCP-клієнт для передавання файлів |
+| `hard.py` | Багатопотоковий TCP-сервер для приймання файлів |
+| `protocol.py` | Спільний ООП-компонент `FileProtocol` |
+| `web.py` | HTTP API на WSGI |
+| `tests/` | Модульні та інтеграційні тести pytest |
+| `pyproject.toml` | Конфігурація pytest та coverage |
+| `requirements*.txt` | Залежності застосунку та тестів |
+| `.github/workflows/ci.yml` | Конвеєр GitHub Actions |
+| `Dockerfile` | Збирання образу HTTP API з Gunicorn |
+| `demo/` | Патчі, використані для демонстрації CI на початковій версії |
 
-Потрібен Python 3.12+ (у CI використовується 3.13). Віртуальне середовище не потребує активації:
+Клас `FileProtocol` реалізує чотири методи: `validate_metadata`, `encode_metadata`, `receive_exact`, `decode_metadata`. Для кожного передбачено щонайменше два тести. TCP-клієнт і сервер використовують спільний протокол; HTTP API використовує його для перевірки метаданих.
+
+Маршрути HTTP API: `GET /`, `GET /health`, `POST /api/metadata`, `GET /api/stats`. Останній обчислює статистику розмірів файлів, переданих через параметри `size`.
+
+TCP-сервер за замовчуванням слухає локальний інтерфейс. Протокол навчальний, без шифрування та автентифікації; його не слід відкривати до недовірених мереж. Docker-образ запускає HTTP API, а не TCP-сервер.
+
+## Локальний запуск і тестування
+
+Python 3.12+; у CI використовується Python 3.13. Команди для Windows PowerShell:
 
 ```powershell
 py -3 -m venv .venv
@@ -28,20 +41,9 @@ py -3 -m venv .venv
 Start-Process htmlcov\index.html
 ```
 
-Gunicorn використовується лише для Linux-контейнера. Для запуску HTTP API на Windows:
+Для Linux замість `.\.venv\Scripts\python.exe` використовується `.venv/bin/python` після створення середовища командою `python3 -m venv .venv`.
 
-```powershell
-.\.venv\Scripts\python.exe web.py
-```
-
-В іншому терміналі:
-
-```powershell
-Invoke-RestMethod http://127.0.0.1:8000/health
-Invoke-RestMethod http://127.0.0.1:8000/api/metadata -Method Post -ContentType application/json -Body '{"filename":"example.txt","filesize":12}'
-```
-
-Початковий TCP-обмін (два термінали, тестовий файл у поточній папці):
+Запуск TCP-сервера і клієнта в окремих терміналах:
 
 ```powershell
 python hard.py
@@ -52,89 +54,82 @@ Set-Content -Path sample.txt -Value 'Test file'
 python client.py sample.txt
 ```
 
-## CI та демонстрація
+Запуск HTTP API без Docker: `python web.py`. Перевірка: `http://127.0.0.1:8000/health`.
 
-На push до main, push тегу `v*`, PR у main і ручний запуск виконуються тести. Docker job залежить від `test`. Образ публікується в GHCR лише для push; PR та workflow_dispatch тільки збирають образ. Поріг визначає змінна `COVERAGE_MIN`. Звіти доступні в Actions → конкретний запуск → Artifacts → test-reports. Відкрити `htmlcov/index.html` після розпакування.
+## CI-конвеєр
 
-Після першого успішного push до main виконайте (PowerShell):
+Workflow запускається під час push до `main`, push тегів `v*`, pull request до `main` та вручну. Job `test` встановлює залежності з кешуванням pip, виконує pytest, перевіряє поріг покриття `COVERAGE_MIN=90` та формує звіти. У разі недостатнього покриття створюється анотація з фактичним відсотком. Job `docker` залежить від `test` через `needs: test`, використовує Buildx і кеш шарів. Якщо тести або перевірка покриття провалені, Docker job пропускається.
 
-```powershell
-git switch -c feature/file-stats
-git apply demo/01-uncovered-route.patch
-git add web.py
-git commit -m "Add file statistics endpoint without tests"
-git push -u origin feature/file-stats
+Образ публікується в GHCR лише для push; у PR і при ручному запуску виконується тільки збирання. Використовується вбудований `GITHUB_TOKEN`, без паролів у YAML. Теги: `sha-…`, `main`, `latest`, а для релізу `v1.0.0` — `1.0.0`.
+
+Артефакт `test-reports` містить `coverage.xml`, `reports/junit.xml`, `htmlcov/`. Звіти завантажуються також при провалених тестах, якщо файли сформовано. HTML-звіт відкривається через `htmlcov/index.html` після розпакування артефакту.
+
+## Результати виконання
+
+Перший запуск CI у GitHub Actions завершився успішно за 59 с. Обидва jobs виконано; покриття становило 100%. У [Pull Request #1](https://github.com/Pinkng01/lab4-4k-WebProg/pull/1) продемонстровано негативні сценарії та відновлення працездатності. Після виправлення тесту зміни злиті до `main`.
+
+| Сценарій | Результат у GitHub Actions | Коміт |
+| --- | --- | --- |
+| Початковий CI | Успішно | [71433f6](https://github.com/Pinkng01/lab4-4k-WebProg/commit/71433f6) |
+| Новий маршрут без тестів | Помилка перевірки, Docker job пропущено | [75d2715](https://github.com/Pinkng01/lab4-4k-WebProg/commit/75d2715) |
+| Додавання тестів | Обидві перевірки успішні | [31e21a3](https://github.com/Pinkng01/lab4-4k-WebProg/commit/31e21a3) |
+| Навмисно неправильне твердження у тесті | Помилка перевірки, Docker job пропущено | [9793678](https://github.com/Pinkng01/lab4-4k-WebProg/commit/9793678) |
+| Виправлення тесту | Перевірки успішні, PR злитий | [Merge 2a02000](https://github.com/Pinkng01/lab4-4k-WebProg/commit/2a02000) |
+
+Під час попереднього локального тестування базова версія пройшла 37 тестів із покриттям 100%; додавання непокритого маршруту знизило покриття до 87,06%. Після додавання тестів пройшло 42 тести з покриттям 100%, а навмисно неправильний тест дав результат 41 passed, 1 failed.
+
+### Фінальний HTML-звіт покриття
+
+Результат GitHub Actions від 23.12.2026 (coverage.py 7.18.0):
+
+| Модуль | Інструкцій | Непокритих | Виключених | Гілок | Покриття |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `client.py` | 26 | 0 | 2 | 6 | 100% |
+| `hard.py` | 50 | 0 | 2 | 2 | 100% |
+| `protocol.py` | 38 | 0 | 0 | 14 | 100% |
+| `web.py` | 49 | 0 | 3 | 16 | 100% |
+| **Разом** | **163** | **0** | **7** | **38** | **100%** |
+
+Покриття враховує інструкції та гілки; CLI-блоки запуску виключено з розрахунку. Покриття 100% не гарантує відсутності всіх дефектів.
+
+### Посилання на запуски CI
+
+- [Усі запуски GitHub Actions](https://github.com/Pinkng01/lab4-4k-WebProg/actions).
+- Успішний запуск: RUN_SUCCESS_URL
+- Падіння через недостатнє покриття: RUN_COVERAGE_URL
+- Падіння через провалений тест: RUN_TEST_URL
+
+## Docker та GHCR
+
+Підтверджено завантаження образу `ghcr.io/pinkng01/lab4-4k-webprog:1.0.0` і його запуск в Ubuntu. Для локальної перевірки використано порт хоста 8021, оскільки 8000 був зайнятий:
+
+```bash
+sudo docker pull ghcr.io/pinkng01/lab4-4k-webprog:1.0.0
+sudo docker run --rm -p 127.0.0.1:8021:8000 ghcr.io/pinkng01/lab4-4k-webprog:1.0.0
 ```
 
-Створіть pull request до main і дочекайтеся червоного запуску через покриття. Далі:
+В іншому терміналі:
 
-```powershell
-git apply demo/02-cover-route.patch
-git add tests/test_web.py
-git commit -m "Cover file statistics endpoint with tests"
-git push
+```bash
+sudo docker ps
+curl http://127.0.0.1:8021/health
+curl http://127.0.0.1:8021/
 ```
 
-Дочекайтеся зеленого запуску PR. Потім:
+Фактична відповідь `/health`: `{"status": "ok"}`. Кореневий маршрут повернув повідомлення `TCP file transfer API`. Сервер Gunicorn 23.0.0 запущено успішно.
 
-```powershell
-git apply demo/03-failing-test.patch
-git add tests/test_web.py
-git commit -m "Demonstrate failing unit test"
-git push
-```
+Пакет доступний через розділ Packages репозиторію: [lab4-4k-WebProg](https://github.com/Pinkng01/lab4-4k-WebProg). Ім'я образу — `ghcr.io/pinkng01/lab4-4k-webprog`, теги для демонстрації — `latest` та `1.0.0`.
 
-Дочекайтеся червоного запуску через провалений тест. Відновіть тест:
+## Захист гілки main
 
-```powershell
-git apply -R demo/03-failing-test.patch
-git add tests/test_web.py
-git commit -m "Restore correct test assertion"
-git push
-```
+Для `main` передбачено обов'язковий pull request і перевірку `Tests & coverage`, актуальність гілки перед злиттям, заборону обходу правила, force push та видалення гілки. Налаштування доступні у Settings → Branches.
 
-Після зеленого запуску злийте PR. Створіть тег після оновлення main:
+## Висновок
 
-```powershell
-git switch main
-git pull --ff-only origin main
-git tag v1.0.0
-git push origin v1.0.0
-```
+Реалізовано модульне тестування та автоматизований CI для наявного TCP-застосунку, доповненого HTTP API. Досягнуто 100% покриття вимірюваних інструкцій і гілок. Продемонстровано успішний та два неуспішні сценарії CI, відновлення працездатності, збирання та запуск опублікованого Docker-образу. Обидва завдання реалізовано в одному репозиторії.
 
-Перейдіть у Settings → Branches або Rules → правило для main → обов'язкова перевірка `Tests & coverage` (виберіть фактичну назву перевірки зі списку). Збережіть посилання на зелений запуск та обидва червоні запуски в Actions. За потреби додайте їх до README після фактичного виконання.
+## Підготовка до захисту
 
-## Docker і GHCR
+Показати клас `FileProtocol` і його тести, HTML-звіт, три запуски CI, PR #1, артефакти, пакет GHCR, відповідь `/health` і правило захисту `main`. Пояснити, що pytest перевіряє поведінку програми, coverage вимірює виконаний код, а `needs: test` не дозволяє запустити Docker job після провалених перевірок.
 
-```powershell
-docker build -t webprog-lab .
-docker run --rm -p 127.0.0.1:8000:8000 webprog-lab
-```
-
-Після успішного CI та налаштування видимості пакета у GHCR:
-
-```powershell
-docker pull ghcr.io/pinkng01/lab4-4k-webprog:latest
-docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/pinkng01/lab4-4k-webprog:latest
-```
-
-В іншому терміналі: `Invoke-RestMethod http://127.0.0.1:8000/health`. Для приватного пакета потрібен вхід з дозволом read:packages або зміна видимості пакета на Public. Не зберігайте токени у репозиторії. Після релізу перевірте також тег `1.0.0`.
-
-## Фактичні локальні результати
-
-Python 3.13.5, pytest 9.0.2, pytest-cov 7.0.0, Linux. Покриття включає рядки та гілки чотирьох вихідних модулів; CLI-блоки запуску, які делегують до основних функцій, виключені. Тести і файли демонстрації не входять у вимірювання.
-
-| Сценарій | Тести | Покриття | Поріг 90% |
-| --- | --- | --- | --- |
-| Базовий | 37 passed | 100% | пройдено |
-| Новий маршрут без тестів | 37 passed | 87.06% | не пройдено |
-| Маршрут покрито тестами | 42 passed | 100% | пройдено |
-| Навмисний провал | 41 passed, 1 failed | — | job test провалено |
-
-Це локальні результати. Збірка Docker, публікація GHCR та запуски GitHub Actions потребують перевірки у віддаленому репозиторії.
-
-## Захист
-
-Показати `FileProtocol`, по два або більше тестів для кожного методу, HTML-звіт, три сценарії Actions, артефакти, тег Docker-образу та `/health`. `needs: test` не дозволяє збирати образ при помилці тестів або покриття. `GITHUB_TOKEN` використовує права `contents: read` та `packages: write` у Docker job, окремі паролі не потрібні. Покриття 100% не гарантує відсутності всіх дефектів, але показує виконання вимірюваних рядків і гілок.
-
-Джерела: методичні матеріали «Unit-тестування програм» і «CI з GitHub Actions»; [pytest](https://docs.pytest.org/), [pytest-cov](https://pytest-cov.readthedocs.io/), [GitHub Actions](https://docs.github.com/actions), [Docker Buildx](https://github.com/docker/build-push-action).
+Джерела: методичні матеріали «Unit-тестування програм» та «CI з GitHub Actions»; [pytest](https://docs.pytest.org/), [pytest-cov](https://pytest-cov.readthedocs.io/), [GitHub Actions](https://docs.github.com/actions), [Docker Buildx](https://github.com/docker/build-push-action).
